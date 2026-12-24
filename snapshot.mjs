@@ -22,6 +22,25 @@ export async function decodeSnapshot(raw) {
         || typeof match.date !== "string") throw new Error("Некорректная запись матча");
     ids.add(match.id);
   }
+  if (data.kind === "confirmed") {
+    const officialLink = value => {
+      try {
+        const u = new URL(value), hosts = ["fhmoscow.com","xn--l1aeqe.xn--p1ai","fhr.ru"];
+        return u.protocol === "https:" && !u.username && !u.password && !u.port && !u.search && !u.hash &&
+          hosts.some(h=>u.hostname===h||u.hostname.endsWith("."+h)) && /\/(game\/|matches\/m_|games\/)\d+(\/|$)/.test(u.pathname);
+      } catch { return false; }
+    };
+    const byId = new Map(data.matches.map(m => [m.id,m]));
+    if (data.reviews.length || data.issues.length ||
+        data.matches.some(m=>m.confirmed!==true||m.status!=="Подтверждён") ||
+        data.scheduled.some(m=>m.confirmed!==false||m.status!=="Предстоящий"||m.score.some(x=>x!==null)||!officialLink(m.direct)) ||
+        data.players.some(p=>{
+          const m=byId.get(p?.match);
+          return !m || !officialLink(p.protocol)||p.protocol!==m.direct||typeof p.name!=="string"||!p.name.trim()||
+            !Number.isInteger(p.goals)||p.goals<=0||p.year!==m.year||p.competition!==m.competition||
+            !m.sides.some(([,code])=>code===p.team);
+        })) throw new Error("Запись вне разрешённой публичной статистики");
+  }
   return {data, checksum, time};
 }
 
