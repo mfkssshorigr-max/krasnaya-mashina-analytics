@@ -1,6 +1,6 @@
 const prefix = "km-pwa-shell:" + self.registration.scope + ":";
-const cacheName = prefix + "20261224-audit-fixes-v1";
-const assets = ["./","./index.html","./portal.js","./bootstrap.mjs","./snapshot.mjs","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
+const cacheName = prefix + "sport-analytics-pro-v1";
+const assets = ["./","./index.html","./portal.js","./sport.css","./shell.js","./fonts/anton.woff2","./fonts/inter.woff2","./fonts/inter-cyrillic.woff2","./bootstrap.mjs","./snapshot.mjs","./manifest.webmanifest","./atlant.png","./junior.png","./icon-192.png","./icon-512.png"];
 const urls = new Set(assets.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener("install", event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets.map(path=>new Request(path,{cache:"reload"}))))));
 self.addEventListener("activate", event=>event.waitUntil(caches.keys().then(keys=>Promise.all(

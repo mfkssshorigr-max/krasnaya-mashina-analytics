@@ -5,7 +5,7 @@ let active = 0;
 let newestFirst = true;
 const choices = ["team","year","competition","source"];
 const caption = {matches:"Матчи",sides:"Участия",wins:"Победы",draws:"Ничьи",losses:"Поражения",gf:"Забито",ga:"Пропущено",win_rate:"% побед"};
-const tone = {wins:"#012b88", draws:"#a0aec0", losses:"#eb3333"};
+const tone = {wins:"var(--chart)", draws:"#a0aec0", losses:"#eb3333"};
 const add = (node, tag, content, cls) => {
   const e = document.createElement(tag); if (content !== undefined && content !== null) e.textContent = content;
   if (cls) e.className = cls; node.append(e); return e;
@@ -13,10 +13,17 @@ const add = (node, tag, content, cls) => {
 const text = (value, key) => value == null || value === "" ? "—" : key === "win_rate" ? (value*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+" %" : value;
 const ordered = values => [...new Set(values)].filter(v=>v!==null&&v!=="").sort((a,b)=>String(a).localeCompare(String(b),"ru"));
 const tabs = data.tabs;
+const symbols = ["▦","▤","⇄","≡","◎","▣","↗","◇","▧","☆"];
 tabs.forEach((title,i)=>{
-  const b=add(byId("nav"),"button",title); b.type="button"; b.id="tab-"+i;
+  const b=add(byId("nav"),"button"); b.type="button"; b.id="tab-"+i;
+  b.setAttribute("aria-label",title); b.title=title;
+  add(b,"span",symbols[i],"nav-icon").setAttribute("aria-hidden","true"); add(b,"span",title,"nav-text");
   b.setAttribute("role","tab"); b.setAttribute("aria-controls","view");
-  b.addEventListener("click",()=>{active=i;render();});
+  b.addEventListener("click",()=>{active=i;render();
+    if (matchMedia("(max-width: 760px)").matches) {
+      byId("menu").click();
+      byId("view").focus();
+    }});
   b.addEventListener("keydown",ev=>{
     const increments={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1};
     if (!(ev.key in increments) && !["Home","End"].includes(ev.key)) return;
@@ -35,10 +42,6 @@ choices.forEach(id=>byId(id).addEventListener("change",render));
 byId("query").addEventListener("input",render);
 for (const id of ["date-from","date-to"]) byId(id).addEventListener("change",render);
 byId("reset").addEventListener("click",()=>{[...choices,"query","date-from","date-to"].forEach(id=>byId(id).value="");newestFirst=true;render();});
-byId("theme").addEventListener("click",()=>{
-  const dark=document.documentElement.dataset.theme!=="dark";document.documentElement.dataset.theme=dark?"dark":"light";
-  byId("theme").textContent=dark?"Светлая тема":"Тёмная тема";byId("theme").setAttribute("aria-pressed",String(dark));
-});
 const localized = value => typeof value === "string" ? value.replace(/\b(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}):\d{2}(?:\.\d+)?\+03:00)?/g,
   (_,year,month,day,time)=>day+"."+month+"."+year+(time?" "+time:"")) : value;
 byId("period").textContent=localized(data.start+" — "+data.end)+" · Сезон";
@@ -158,6 +161,8 @@ function winTrend(host,weeks){
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.setAttribute("viewBox","0 0 400 125");svg.setAttribute("role","img");
   svg.setAttribute("aria-label","Доля побед по неделям, шкала 0–100%");
+  const note=add(host,"p","Наведите на точку или выберите её клавишей Tab.","chart-note");
+  note.setAttribute("aria-live","polite");
   let path="";
   weeks.forEach(([date,value],i)=>{
     if(value.win_rate===null){path+=" ";return;}
@@ -165,12 +170,16 @@ function winTrend(host,weeks){
     path+=(path.endsWith(" ")||!path?"M":"L")+x+","+y;
     const point=document.createElementNS(svg.namespaceURI,"circle");
     point.setAttribute("cx",x);point.setAttribute("cy",y);point.setAttribute("r",3);
-    point.setAttribute("fill","#012b88");point.dataset.week=date;point.dataset.rate=value.win_rate;
+    point.setAttribute("fill","var(--chart)");
+    point.setAttribute("tabindex","0");
+    const detail=localized(date)+": "+text(value.win_rate,"win_rate");
+    point.setAttribute("aria-label",detail);
+    for (const event of ["pointerenter","focus","click"]) point.addEventListener(event,()=>note.textContent=detail);point.dataset.week=date;point.dataset.rate=value.win_rate;
     add(point,"title",localized(date)+": "+text(value.win_rate,"win_rate"));svg.append(point);
   });
   const line=document.createElementNS(svg.namespaceURI,"path");
-  line.setAttribute("d",path.trim());line.setAttribute("fill","none");line.setAttribute("stroke","#012b88");
-  svg.prepend(line);host.append(svg);
+  line.setAttribute("d",path.trim());line.setAttribute("fill","none");line.setAttribute("stroke","var(--chart)");line.setAttribute("stroke-width","2");
+  svg.prepend(line);host.insertBefore(svg,note);
 }
 const metricRow=m=>Object.keys(caption).map(k=>text(m[k],k));
 const leaderHeaders=["Спортсмен","Команда","Год рождения","Соревнование","Голы"];
@@ -232,7 +241,7 @@ function render(){
   const activeWeeks=new Map(group(matches.filter(x=>x.confirmed),"week",team));
   const weekly=[...new Set(data.matches.filter(x=>x.confirmed&&dateSelected(x)).map(x=>x.week))].sort()
     .map(week=>[week,activeWeeks.get(week)??aggregate([])]);
-  host.replaceChildren();paper.replaceChildren();host.setAttribute("aria-labelledby","tab-"+active);
+  host.replaceChildren();paper.replaceChildren();host.setAttribute("aria-labelledby","tab-"+active);host.dataset.section=active;
   tabs.forEach((_,i)=>{const current=i===active;const tab=byId("tab-"+i);tab.setAttribute("aria-selected",String(current));tab.tabIndex=current?0:-1;});
   add(host,"h2",tabs[active]);if(!matches.length)add(host,"p","По выбранным условиям матчей в снимке нет.","note");
   add(paper,"h1",localized("Красная машина · "+data.start+" — "+data.end));
@@ -244,14 +253,29 @@ function render(){
   grid(panel(paper,"Топ-5 снайперов"),leaderHeaders,leaders.slice(0,5).map(leaderRow));
   grid(panel(paper,"Лучшие подтверждённые места"),placeHeaders,places.slice(0,5).map(placeRow));
   if(active===0){
-    add(host,"p",coverage,"coverage");
-    cards(host,m);plot(panel(host,"Результаты выступлений по неделям"),weekly,{clustered:true,showEmpty:true});
-    winTrend(panel(host,"Динамика доли побед"),weekly);
+    cards(host,m);
+    const clubs=add(host,"div",undefined,"clubs");
+    for (const [code,name] of [["КМА","Атлант"],["КМЮ","Юниор"]]) {
+      if (team && team!==code) continue;
+      const club=panel(clubs,name); club.dataset.club=code;
+      const mark=add(club,"img",undefined,"club-mark");
+      mark.src=code==="КМА"?"./atlant.png":"./junior.png";mark.alt="";
+      const stats=aggregate(matches,code);
+      for(const key of ["sides","wins","gf"]) {
+        const metric=add(club,"div",undefined,"club-metric");
+        add(metric,"strong",text(stats[key],key));add(metric,"span",caption[key]);
+      }
+    }
+    const overview=add(host,"div",undefined,"overview");
+    winTrend(panel(overview,"Динамика доли побед"),weekly);
+    matchCards(panel(overview,"Ближайшие матчи"),data.scheduled.filter(selected).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,4));
+    grid(panel(overview,"Лучшие подтверждённые места"),placeHeaders,places.slice(0,5).map(placeRow));
+    grid(panel(overview,"Топ-5 снайперов"),leaderHeaders,leaders.slice(0,5).map(leaderRow));
+    plot(panel(host,"Результаты выступлений по неделям"),weekly,{clustered:true,showEmpty:true});
     grid(panel(host,"Недельная динамика и результативность"),
       ["Неделя с","Победы","Ничьи","Поражения","Забито","Пропущено","Доля побед"],
       weekly.map(([w,x])=>[w,x.wins,x.draws,x.losses,x.gf,x.ga,text(x.win_rate,"win_rate")]));
-    grid(panel(host,"Лучшие подтверждённые места"),placeHeaders,places.slice(0,5).map(placeRow));
-    grid(panel(host,"Топ-5 снайперов"),leaderHeaders,leaders.slice(0,5).map(leaderRow));
+    add(host,"p",coverage,"coverage");
   }
   if(active===1){
     const p=panel(host,"Матчи по дате");
@@ -356,7 +380,10 @@ function matchCards(host, matches) {
   for (const match of matches) {
     const card = add(host,"details");
     const result = match.confirmed ? match.score.join(":") : match.status;
-    add(card,"summary",localized(match.date)+" · "+match.home+" — "+match.away+" · "+result);
+    const summary=add(card,"summary");
+    add(summary,"span",localized(match.date),"match-date");
+    add(summary,"strong",match.home+" — "+match.away);
+    add(summary,"span",result,"score");
     add(card,"p",[match.source,match.competition,match.tour].filter(Boolean).join(" · "));
     add(card,"p","Периоды: "+match.periods.map(value=>value||"—").join(" / "));
     const sideStats = values => (values??[null,null]).map(value=>value??"—").join(" / ");
