@@ -2,7 +2,7 @@
 const data = JSON.parse(document.getElementById("snapshot").textContent);
 const byId = id => document.getElementById(id);
 let active = 0;
-let newestFirst = false;
+let newestFirst = true;
 const choices = ["team","year","competition","source"];
 const caption = {matches:"Матчи",sides:"Участия",wins:"Победы",draws:"Ничьи",losses:"Поражения",gf:"Забито",ga:"Пропущено",win_rate:"% побед"};
 const tone = {wins:"#012b88", draws:"#a0aec0", losses:"#eb3333"};
@@ -34,7 +34,7 @@ for (const [i, opt] of [["КМЮ","КМА"],ordered([...calendarRows.map(m=>m.ye
 choices.forEach(id=>byId(id).addEventListener("change",render));
 byId("query").addEventListener("input",render);
 for (const id of ["date-from","date-to"]) byId(id).addEventListener("change",render);
-byId("reset").addEventListener("click",()=>{[...choices,"query","date-from","date-to"].forEach(id=>byId(id).value="");newestFirst=false;render();});
+byId("reset").addEventListener("click",()=>{[...choices,"query","date-from","date-to"].forEach(id=>byId(id).value="");newestFirst=true;render();});
 byId("theme").addEventListener("click",()=>{
   const dark=document.documentElement.dataset.theme!=="dark";document.documentElement.dataset.theme=dark?"dark":"light";
   byId("theme").textContent=dark?"Светлая тема":"Тёмная тема";byId("theme").setAttribute("aria-pressed",String(dark));
@@ -219,7 +219,16 @@ function render(){
   const leaders=ranking(data.players.filter(x=>ids.has(x.match)&&(!team||x.team===team)));
   const places=data.standings.filter(r=>context(r)&&r.place>0).sort((a,b)=>a.place-b.place||
     (a.team>b.team?1:a.team<b.team?-1:0)||(a.year||0)-(b.year||0)||(a.competition>b.competition?1:a.competition<b.competition?-1:0));
-  const coverage="Подтверждено "+m.matches+" из "+matches.length+" матчей выбранного реестра";
+  // A verified, snapshot-specific aggregate from the corresponding Excel release.
+  // Never reuse it for another release or pretend the public subset is the whole registry.
+  const verifiedRegistry = data.snapshot_id === "b2a4bcbaa64dbece08a2e823205fce92e59085d337c52c28c6b250ad3523031f" &&
+    data.matches.length === 246 ? 358 : null;
+  const filtered = Boolean(team||year||competition||source||from||to||q);
+  const registryNote = verifiedRegistry === null
+    ? "Общий размер рабочего реестра для этого снимка не передан."
+    : "В полном рабочем реестре подтверждено "+data.matches.length+" из "+verifiedRegistry+" записей ("+
+      (data.matches.length/verifiedRegistry*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+" %).";
+  const coverage = "Подтверждённые матчи "+(filtered?"в выборке: ":"в публичном снимке: ")+m.matches+". "+registryNote;
   const activeWeeks=new Map(group(matches.filter(x=>x.confirmed),"week",team));
   const weekly=[...new Set(data.matches.filter(x=>x.confirmed&&dateSelected(x)).map(x=>x.week))].sort()
     .map(week=>[week,activeWeeks.get(week)??aggregate([])]);
@@ -249,7 +258,7 @@ function render(){
     const sort=add(p,"button",newestFirst?"Сначала старые":"Сначала новые","action");
     sort.type="button";sort.setAttribute("aria-label","Порядок дат");sort.setAttribute("aria-pressed",String(newestFirst));
     sort.onclick=()=>{newestFirst=!newestFirst;render();};
-    const rows=(newestFirst?[...matches].sort((a,b)=>b.date.localeCompare(a.date)):matches).map(ledgerRow);
+    const rows=[...matches].sort((a,b)=>(newestFirst?-1:1)*a.date.localeCompare(b.date)||a.id.localeCompare(b.id)).map(ledgerRow);
     const btn=add(p,"button","Скачать CSV","action");btn.type="button";btn.onclick=()=>download([ledgerHeaders,...rows]);grid(p,ledgerHeaders,rows);
   }
   if(active===2){
@@ -306,10 +315,31 @@ function render(){
     grid(p,["Дата","Идентификатор записи","Подтверждение","Прямой протокол","Периоды","Источник"],
       matches.filter(m=>!m.confirmed||!m.direct||!m.complete).map(m=>
         [m.date,m.id,m.status,m.direct?"Есть":"Нет",m.complete?"Полные":"Неполные",m.source]));
-    const source=panel(host,"Статус официальных источников");add(source,"p","Статус последнего сбора не доказывает полноту календаря.","note");
-    grid(source,["Источник","Статус запросов","Журнал HTTP / последнее наблюдение"],data.sources.filter(s=>!source||s.name===source).map(s=>[s.name,s.state,s.probes.map(p=>p.status+": "+p.count+" ("+p.latest_utc+")").join(" · ")]));
-    tableRecords(panel(host,"Охват соревнований"),data.coverage);tableRecords(panel(host,"Очередь повторных проверок"),data.reviews);tableRecords(panel(host,"Расхождения"),data.issues);
-    tableRecords(panel(host,"Полнота данных об удалениях и штрафных минутах"),data.penalty_coverage??[]);
+    const sourcePanel=panel(host,"Статус официальных источников");
+    add(sourcePanel,"p","Статус последнего сбора не доказывает полноту календаря. Для статусов применяется только фильтр источника.","note");
+    grid(sourcePanel,["Источник","Статус запросов","Журнал HTTP / последнее наблюдение"],
+      data.sources.filter(s=>!source||s.name===source).map(s=>[s.name,s.state,(s.probes??[]).map(p=>p.status+": "+p.count+" ("+p.latest_utc+")").join(" · ")]),
+      "Отдельного статуса для выбранного источника в снимке нет.");
+    const scope = new Map();
+    for(const [list,column] of [[matches.filter(m=>m.confirmed),"Подтверждённые матчи"],[data.scheduled.filter(selected),"Предстоящие матчи"]]){
+      for(const row of list){
+        const key=JSON.stringify([row.source,row.competition]);
+        if(!scope.has(key))scope.set(key,{"Источник":row.source,"Турнир":row.competition,"Подтверждённые матчи":0,"Предстоящие матчи":0});
+        scope.get(key)[column]++;
+      }
+    }
+    tableRecords(panel(host,"Охват соревнований в выбранной выборке"),[...scope.values()]);
+    tableRecords(panel(host,"Очередь повторных проверок"),data.reviews);tableRecords(panel(host,"Расхождения"),data.issues);
+    const penalties=panel(host,"Полнота данных об удалениях и штрафных минутах");
+    const counts=new Map();
+    for(const row of matches.filter(m=>m.confirmed)){
+      if(!counts.has(row.source))counts.set(row.source,{"Источник":row.source,"Матчи для проверки":0,"Заполнены все 4 поля":0,...Object.fromEntries(penaltyHeaders.map(h=>[h,0]))});
+      const c=counts.get(row.source),values=[...(row.penalties??[null,null]),...(row.penalty_minutes??[null,null])];
+      c["Матчи для проверки"]++;
+      if(values.every(v=>v!==null&&v!==undefined&&v!==""))c["Заполнены все 4 поля"]++;
+      penaltyHeaders.forEach((h,i)=>{if(values[i]!==null&&values[i]!==undefined&&values[i]!=="")c[h]++;});
+    }
+    tableRecords(penalties,[...counts.values()]);
     tableRecords(panel(host,"Повторная проверка штрафов по протоколам"),(data.penalty_review??[]).filter(r=>ids.has(r["ID матча"])));
     if(data.penalty_conflicts) tableRecords(panel(host,"Открытые расхождения по штрафам"),data.penalty_conflicts.filter(r=>ids.has(r["ID матча"])));
   }

@@ -42,6 +42,18 @@ try {
     dateStyle:"short", timeStyle:"medium", timeZone:"Europe/Moscow"
   }).format(selected.time);
   status.textContent = (fallback ? "Последний проверенный снимок · " : "Обновлено · ") + stamp + " МСК";
+  const day = value => new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).format(value);
+  const notice = document.getElementById("freshness-warning");
+  const refreshNotice = () => {
+    const stale = day(selected.time) < day(Date.now());
+    notice.hidden = !stale && !fallback;
+    notice.textContent = fallback
+      ? "Не удалось получить новый снимок. Показаны последние проверенные данные от "+stamp+" МСК."
+      : stale ? "Данные за текущий день ещё не опубликованы. Последний снимок: "+stamp+" МСК." : "";
+  };
+  refreshNotice();
+  document.addEventListener("visibilitychange",refreshNotice);
+  window.setInterval(refreshNotice,60000);
   await import("./portal.js");
 } catch (error) {
   status.textContent = "Не удалось открыть проверенный снимок. " + error.message;
